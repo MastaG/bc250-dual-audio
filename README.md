@@ -195,3 +195,8 @@ The patched `monitors/alsa.lua` is a downstream rebase of the stock WirePlumber
 copy by search-path precedence — the file owned by the `wireplumber` package is
 never modified. See [ARCHITECTURE.md](docs/ARCHITECTURE.md#why-usrlocalshare)
 for why it can't live anywhere else.
+
+## License
+
+[MIT](LICENSE). The patched `monitors/alsa.lua` is based on WirePlumber's script,
+Copyright © 2021 Collabora Ltd., also MIT.
