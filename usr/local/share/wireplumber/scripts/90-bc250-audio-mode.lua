@@ -1,6 +1,6 @@
 -- BC-250 global native-HDMI / realtime Dolby encoder arbiter
 -- Target: WirePlumber 0.5.18
--- BC-250 policy revision: v0.15
+-- BC-250 policy revision: v0.18
 --
 -- User-visible model:
 --   * stock/native HDMI/DP sink (ACP, EDID/ELD driven)
@@ -42,6 +42,7 @@ local RETRY_MS = tonumber (cfg["backend-retry-ms"] or "1000") or 1000
 local ALSA_START_DELAY = tonumber (cfg["api-alsa-start-delay"] or "1536") or 1536
 local STARTUP_SETTLE_MS = tonumber (cfg["startup-settle-ms"] or "1500") or 1500
 local NATIVE_PROBE_TIMEOUT_MS = tonumber (cfg["native-probe-timeout-ms"] or "5000") or 5000
+local NATIVE_FALLBACK_MS = tonumber (cfg["native-fallback-ms"] or "3000") or 3000
 
 -- Historical setting name kept for v0.5-v0.7 compatibility. It is the generic
 -- encoded-hardware lock; v0.8-v0.13 also used it for E-AC-3.
@@ -284,6 +285,62 @@ local function set_effective_target (name, reason)
 end
 
 local reconcile -- forward declaration
+local refresh_desired_from_authority -- forward declaration
+
+-- The configured default names one HDMI layout (hdmi-stereo, hdmi-surround71).
+-- With another display or receiver ACP offers a different one, so the name can
+-- stay absent for good, and every stream would wait for it without a sound.
+-- When another native HDMI sink has been there for NATIVE_FALLBACK_MS while
+-- the configured one was not, use that one. The user's setting is not written,
+-- and the configured sink takes over again as soon as it is back.
+local missing_native_name = nil
+local missing_native_expired = false
+local missing_native_source = nil
+
+local function clear_missing_native ()
+  if missing_native_source ~= nil then
+    missing_native_source:destroy ()
+    missing_native_source = nil
+  end
+  missing_native_name = nil
+  missing_native_expired = false
+end
+
+local function resolve_configured_native (name)
+  local present = get_native_nodes ()
+  if #present == 0 or find_node_by_name (name) ~= nil then
+    clear_missing_native ()
+    return name
+  end
+
+  if missing_native_name ~= name then
+    clear_missing_native ()
+    missing_native_name = name
+  end
+
+  if missing_native_expired then
+    local names = {}
+    for _, node in ipairs (present) do
+      table.insert (names, node.properties["node.name"])
+    end
+    table.sort (names)
+    return names[1]
+  end
+
+  if missing_native_source == nil then
+    missing_native_source = Core.timeout_add (NATIVE_FALLBACK_MS, function ()
+      missing_native_source = nil
+      missing_native_expired = true
+      if #get_native_nodes () > 0 then
+        log:notice ("configured native sink " .. tostring (missing_native_name) ..
+            " is absent; using the native sink that is present")
+      end
+      refresh_desired_from_authority ()
+      return false
+    end)
+  end
+  return name
+end
 
 local function transition_finished (gen)
   transition_busy = false
@@ -910,7 +967,7 @@ reconcile = function ()
   end
 end
 
-local function refresh_desired_from_authority (force)
+refresh_desired_from_authority = function (force)
   if default_nodes_api == nil or not nodes_ready or not metadata_ready then
     return
   end
@@ -930,6 +987,12 @@ local function refresh_desired_from_authority (force)
     native_name = name
   else
     mode = "other"
+  end
+
+  if mode == "native" and authority == "configured" then
+    native_name = resolve_configured_native (name)
+  else
+    clear_missing_native ()
   end
 
   if authority ~= last_authority then
@@ -993,7 +1056,7 @@ local function refresh_desired_from_authority (force)
   desired_mode = mode
   desired_native_name = native_name
 
-  log:notice (tostring (authority) .. " output -> " .. tostring (name) ..
+  log:notice (tostring (authority) .. " output -> " .. tostring (native_name or name) ..
       "; desired mode=" .. tostring (mode) ..
       "; generation=" .. tostring (generation))
 
