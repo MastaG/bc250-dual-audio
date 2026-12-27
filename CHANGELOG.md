@@ -6,6 +6,22 @@ Versions before v0.8 predate this file; v0.5-v0.7 built the native/AC-3
 arbitration, the configured-default authority, the hardware lock and reprobe
 logic, and the KDE monitor-stream guard that the current design still rests on.
 
+## v0.18
+
+A saved HDMI output that no longer exists **no longer mutes every application**.
+
+The configured default names one ACP layout, for example `hdmi-stereo`. With
+another display or receiver the card offers a different one
+(`hdmi-surround71`), and the saved name may never come back. The global-output
+hook kept every stream waiting for it, without a time limit and with only a
+debug message in the log.
+
+When another native HDMI sink has been present for `native-fallback-ms`
+(default 3000) while the configured one was not, streams now use the one that
+is there. The saved choice is not changed, and it takes over again as soon as
+its sink is back. With no native HDMI sink at all, everything waits as before.
+An AC-3 selection is not affected.
+
 ## v0.17
 
 Playback that asks for a sink of **another device** keeps it.
